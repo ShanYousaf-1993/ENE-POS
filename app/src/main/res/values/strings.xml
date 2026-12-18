@@ -1,0 +1,68 @@
+<resources>
+    <string name="app_name">ENE POS - Eat &amp; Earn</string>
+    <string name="branch_header_short">Samundri Road, Hari Singh Pul</string>
+    <string name="branch_address_full">Samundri Road, Hari Singh Pul, Faisalabad</string>
+    <string name="branch_phone">0304-0231684</string>
+    <string name="brand_title">ENE POS</string>
+    <string name="brand_subtitle">Eat &amp; Earn Staff Operations</string>
+
+    <!-- Navigation Tabs -->
+    <string name="nav_orders">Orders</string>
+    <string name="nav_new_bill">New Bill</string>
+    <string name="nav_menu">Menu</string>
+    <string name="nav_reports">Reports</string>
+
+    <!-- Top Bar & Session -->
+    <string name="action_lock_switch">Lock / Switch Staff</string>
+    <string name="action_refresh">Refresh Data</string>
+    <string name="action_toggle_theme">Toggle Light / Dark Mode</string>
+    <string name="offline_banner_message">Offline Mode — Showing cached data. Tap Retry when back online.</string>
+    <string name="action_retry">Retry</string>
+
+    <!-- Staff Login -->
+    <string name="login_heading">Staff Terminal Sign-In</string>
+    <string name="login_subheading">Authorized kitchen &amp; counter staff only</string>
+    <string name="label_email_login_id">Staff Email / Login ID</string>
+    <string name="label_password">Password</string>
+    <string name="action_sign_in">Unlock POS Terminal</string>
+    <string name="action_api_settings">Apps Script URL</string>
+    <string name="error_empty_credentials">Enter both Staff Email/ID and Password.</string>
+
+    <!-- Live Order Queue -->
+    <string name="orders_empty_title">No orders in this queue</string>
+    <string name="orders_empty_subtitle">Pull down or tap refresh to sync with Google Sheets.</string>
+    <string name="cancel_order_confirm_title">Cancel Order?</string>
+    <string name="cancel_order_confirm_body">This updates the live sheet and Customer app status to Cancelled.</string>
+    <string name="action_confirm_cancel">Yes, Cancel Order</string>
+    <string name="action_keep_order">Keep Order</string>
+
+    <!-- Counter Billing -->
+    <string name="search_food_deals_placeholder">Search food or deals...</string>
+    <string name="action_place_order">Complete &amp; Save Order</string>
+    <string name="label_kitchen_note">Kitchen Note (optional)</string>
+    <string name="label_customer_name">Customer Name</string>
+    <string name="label_customer_phone">Phone (auto-matches ENE-C ID)</string>
+
+    <!-- Receipt Modal -->
+    <string name="receipt_title">Order Receipt</string>
+    <string name="action_share_whatsapp">Share on WhatsApp</string>
+    <string name="action_dispatch_update">Dispatch Update</string>
+    <string name="action_call_customer">Call Customer</string>
+    <string name="action_close_new_order">Close / New Order</string>
+
+    <!-- Menu & Stock -->
+    <string name="menu_search_placeholder">Search menu items or deals...</string>
+    <string name="status_in_stock">In Stock</string>
+    <string name="status_sold_out">Sold Out</string>
+    <string name="badge_deal">DEAL</string>
+
+    <!-- Shift Reports -->
+    <string name="reports_title">Daily Shift Closing</string>
+    <string name="action_share_closing_report">Share Closing Report on WhatsApp</string>
+
+    <!-- App Update Dialog -->
+    <string name="update_available_title">POS Update Available</string>
+    <string name="update_required_title">Mandatory POS Update</string>
+    <string name="action_update_now">Update Now</string>
+    <string name="action_later">Later</string>
+</resources>

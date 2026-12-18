@@ -1,0 +1,6 @@
+{
+  "name": "ENE POS - Eat & Earn",
+  "description": "Dedicated staff POS & admin operations app for ENE - Eat & Earn at Main Samundri Road, Hari Singh Pul, Faisalabad.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
