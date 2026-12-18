@@ -81,10 +81,23 @@ jobs:
           path: ENE-POS-Eat-And-Earn.apk
           retention-days: 30
 
+      - name: Resolve Release Tag
+        id: meta
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+            TITLE="ENE POS - Eat & Earn ($TAG)"
+          else
+            TAG="pos-v1.0-${GITHUB_RUN_NUMBER}"
+            TITLE="ENE POS - Eat & Earn (Build #${GITHUB_RUN_NUMBER})"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "title=$TITLE" >> "$GITHUB_OUTPUT"
+
       - name: Upload APK Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('pos-v1.0-{0}', github.run_number) }}
-          name: ENE POS - Eat & Earn (${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('Build #{0}', github.run_number) }})
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: ${{ steps.meta.outputs.title }}
           body: Signed release APK for ENE POS - Eat & Earn (Main Samundri Road, Hari Singh Pul, Faisalabad).
           files: ENE-POS-Eat-And-Earn.apk
