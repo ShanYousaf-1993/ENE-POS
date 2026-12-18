@@ -24,7 +24,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Accept Android SDK Licenses (Fixes 'tools' error)
+      - name: Accept Android SDK Licenses
         run: |
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort -V | tail -n 1)
@@ -42,31 +42,37 @@ jobs:
       - name: Decode POS Keystore
         env:
           POS_KEYSTORE_BASE64: ${{ secrets.POS_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.POS_STORE_PASSWORD || 'android' }}
-          KEY_PASSWORD: ${{ secrets.POS_KEY_PASSWORD || 'android' }}
+          STORE_PASSWORD: ${{ secrets.POS_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.POS_KEY_PASSWORD }}
         run: |
           if [ -z "$POS_KEYSTORE_BASE64" ]; then
             echo "ERROR: POS_KEYSTORE_BASE64 secret is missing in GitHub repository secrets."
             exit 1
           fi
+          STORE_PASS="${STORE_PASSWORD:-android}"
+          KEY_PASS="${KEY_PASSWORD:-android}"
           echo "$POS_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$GITHUB_WORKSPACE/my-upload-key.jks"
-          # Map alias 'poskey' -> 'upload' to match app/build.gradle.kts signingConfigs.release (preserves identical signing certificate)
           keytool -changealias \
             -keystore "$GITHUB_WORKSPACE/my-upload-key.jks" \
-            -storepass "$STORE_PASSWORD" \
+            -storepass "$STORE_PASS" \
             -alias poskey \
             -destalias upload \
-            -keypass "$KEY_PASSWORD" 2>/dev/null || true
+            -keypass "$KEY_PASS" 2>/dev/null || true
 
       - name: Build Signed Release APK
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
-          STORE_PASSWORD: ${{ secrets.POS_STORE_PASSWORD || 'android' }}
-          KEY_PASSWORD: ${{ secrets.POS_KEY_PASSWORD || 'android' }}
+          STORE_PASSWORD: ${{ secrets.POS_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.POS_KEY_PASSWORD }}
         run: |
           chmod +x ./gradlew
           ./gradlew assembleRelease --no-daemon
-          cp app/build/outputs/apk/release/app-release.apk ENE-POS-Eat-And-Earn.apk
+          APK_FILE=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          if [ -z "$APK_FILE" ]; then
+            echo "ERROR: No release APK generated."
+            exit 1
+          fi
+          cp "$APK_FILE" ENE-POS-Eat-And-Earn.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
