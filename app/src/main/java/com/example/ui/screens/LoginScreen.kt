@@ -107,8 +107,8 @@ fun LoginScreen(
                     .height(255.dp)
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.img_pos_login_hero_1797598848968),
-                    contentDescription = "Eat N Earn kitchen counter hero banner",
+                    painter = painterResource(id = R.drawable.img_fast_food_kitchen_flyer_1797605537526),
+                    contentDescription = "Eat N Earn fast food restaurant kitchen flyer",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -117,10 +117,11 @@ fun LoginScreen(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                colors = listOf(
-                                    Color(0x550B101B),
-                                    Color(0x880B101B),
-                                    MaterialTheme.colorScheme.background
+                                colorStops = arrayOf(
+                                    0.0f to Color(0x330B101B),
+                                    0.58f to Color(0x180B101B),
+                                    0.88f to MaterialTheme.colorScheme.background.copy(alpha = 0.85f),
+                                    1.0f to MaterialTheme.colorScheme.background
                                 )
                             )
                         )
@@ -425,7 +426,7 @@ fun LoginScreen(
 
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    text = "${ApiConfig.BRANCH_ADDRESS_OFFICIAL} • ${ApiConfig.BRANCH_PHONE}",
+                    text = "WhatsApp / Support: ${ApiConfig.BRANCH_PHONE}",
                     style = MaterialTheme.typography.bodySmall,
                     color = extras.textMuted,
                     textAlign = TextAlign.Center
