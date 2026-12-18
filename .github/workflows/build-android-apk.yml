@@ -1,15 +1,18 @@
-name: Build ENE-POS APK
+name: Build ENE POS Release APK
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ main, master ]
+    tags: [ 'v*' ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
+    name: Build Signed POS APK
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
 
     steps:
       - name: Checkout repository
@@ -19,35 +22,63 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Accept Android SDK Licenses (Fixes 'tools' error)
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager not found in $SDK_ROOT/cmdline-tools"
+            exit 1
+          fi
+          echo "Using sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" "platform-tools" || true
+
+      - name: Setup Gradle Cache
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Decode POS Keystore
         env:
           POS_KEYSTORE_BASE64: ${{ secrets.POS_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.POS_STORE_PASSWORD || 'android' }}
+          KEY_PASSWORD: ${{ secrets.POS_KEY_PASSWORD || 'android' }}
         run: |
-          mkdir -p app/keystore
-          echo "$POS_KEYSTORE_BASE64" | base64 -d > app/keystore/pos.keystore
+          if [ -z "$POS_KEYSTORE_BASE64" ]; then
+            echo "ERROR: POS_KEYSTORE_BASE64 secret is missing in GitHub repository secrets."
+            exit 1
+          fi
+          echo "$POS_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$GITHUB_WORKSPACE/my-upload-key.jks"
+          # Map alias 'poskey' -> 'upload' to match app/build.gradle.kts signingConfigs.release (preserves identical signing certificate)
+          keytool -changealias \
+            -keystore "$GITHUB_WORKSPACE/my-upload-key.jks" \
+            -storepass "$STORE_PASSWORD" \
+            -alias poskey \
+            -destalias upload \
+            -keypass "$KEY_PASSWORD" 2>/dev/null || true
 
       - name: Build Signed Release APK
         env:
-          POS_STORE_PASSWORD: ${{ secrets.POS_STORE_PASSWORD }}
-          POS_KEY_ALIAS: ${{ secrets.POS_KEY_ALIAS }}
-          POS_KEY_PASSWORD: ${{ secrets.POS_KEY_PASSWORD }}
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: ${{ secrets.POS_STORE_PASSWORD || 'android' }}
+          KEY_PASSWORD: ${{ secrets.POS_KEY_PASSWORD || 'android' }}
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleRelease --no-daemon \
-            -Pandroid.injected.signing.store.file=$(pwd)/app/keystore/pos.keystore \
-            -Pandroid.injected.signing.store.password="$POS_STORE_PASSWORD" \
-            -Pandroid.injected.signing.key.alias="$POS_KEY_ALIAS" \
-            -Pandroid.injected.signing.key.password="$POS_KEY_PASSWORD"
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk ENE-POS-Eat-And-Earn.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ENE-POS-Release-APK
+          path: ENE-POS-Eat-And-Earn.apk
+          retention-days: 30
 
       - name: Upload APK Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest
-          name: ENE-POS Latest
-          files: app/build/outputs/apk/release/*.apk
-          make_latest: true
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('pos-v1.0-{0}', github.run_number) }}
+          name: ENE POS - Eat & Earn (${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('Build #{0}', github.run_number) }})
+          body: Signed release APK for ENE POS - Eat & Earn (Main Samundri Road, Hari Singh Pul, Faisalabad).
+          files: ENE-POS-Eat-And-Earn.apk
