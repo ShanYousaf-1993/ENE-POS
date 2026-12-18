@@ -49,15 +49,29 @@ jobs:
             echo "ERROR: POS_KEYSTORE_BASE64 secret is missing in GitHub repository secrets."
             exit 1
           fi
+
           STORE_PASS="${STORE_PASSWORD:-android}"
           KEY_PASS="${KEY_PASSWORD:-android}"
-          echo "$POS_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$GITHUB_WORKSPACE/my-upload-key.jks"
-          keytool -changealias \
-            -keystore "$GITHUB_WORKSPACE/my-upload-key.jks" \
-            -storepass "$STORE_PASS" \
-            -alias poskey \
-            -destalias upload \
-            -keypass "$KEY_PASS" 2>/dev/null || true
+          KEYSTORE_FILE="$GITHUB_WORKSPACE/my-upload-key.jks"
+
+          echo "$POS_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_FILE"
+
+          echo "Checking keystore aliases..."
+          keytool -list -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASS" || true
+
+          if ! keytool -list -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASS" -alias upload >/dev/null 2>&1; then
+            if keytool -list -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASS" -alias poskey >/dev/null 2>&1; then
+              keytool -changealias \
+                -keystore "$KEYSTORE_FILE" \
+                -storepass "$STORE_PASS" \
+                -alias poskey \
+                -destalias upload \
+                -keypass "$KEY_PASS"
+            else
+              echo "ERROR: Neither 'upload' nor 'poskey' alias found (or store password is incorrect)."
+              exit 1
+            fi
+          fi
 
       - name: Build Signed Release APK
         env:
