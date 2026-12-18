@@ -29,7 +29,7 @@ jobs:
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort -V | tail -n 1)
           if [ -z "$SDKMANAGER" ]; then
-            echo "ERROR: sdkmanager not found in $SDK_ROOT/cmdline-tools"
+            echo "::error::sdkmanager not found in $SDK_ROOT/cmdline-tools"
             exit 1
           fi
           echo "Using sdkmanager: $SDKMANAGER"
@@ -39,54 +39,108 @@ jobs:
       - name: Setup Gradle Cache
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Decode POS Keystore
+      - name: Decode & Verify POS Keystore
         env:
-          POS_KEYSTORE_BASE64: ${{ secrets.POS_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.POS_STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.POS_KEY_PASSWORD }}
+          KEYSTORE_B64_PRIMARY: ${{ secrets.POS_KEYSTORE_BASE64 }}
+          KEYSTORE_B64_FALLBACK: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASS_PRIMARY: ${{ secrets.POS_STORE_PASSWORD }}
+          STORE_PASS_FALLBACK: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASS_PRIMARY: ${{ secrets.POS_KEY_PASSWORD }}
+          KEY_PASS_FALLBACK: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS_SECRET: ${{ secrets.POS_KEY_ALIAS }}
         run: |
-          if [ -z "$POS_KEYSTORE_BASE64" ]; then
-            echo "ERROR: POS_KEYSTORE_BASE64 secret is missing in GitHub repository secrets."
+          set -euo pipefail
+
+          RAW_B64="${KEYSTORE_B64_PRIMARY:-$KEYSTORE_B64_FALLBACK}"
+          if [ -z "$RAW_B64" ]; then
+            echo "::error::Missing GitHub Secret! Add POS_KEYSTORE_BASE64 in Settings -> Secrets and variables -> Actions."
             exit 1
           fi
 
-          STORE_PASS="${STORE_PASSWORD:-android}"
-          KEY_PASS="${KEY_PASSWORD:-android}"
-          KEYSTORE_FILE="$GITHUB_WORKSPACE/my-upload-key.jks"
+          KS_FILE="$GITHUB_WORKSPACE/my-upload-key.jks"
+          CLEAN_B64=$(printf '%s' "$RAW_B64" | tr -d '[:space:]`')
+          if ! printf '%s' "$CLEAN_B64" | base64 --decode > "$KS_FILE" 2>/dev/null; then
+            echo "::error::POS_KEYSTORE_BASE64 is not valid Base64! Re-copy the exact Base64 string without extra text."
+            exit 1
+          fi
 
-          echo "$POS_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_FILE"
+          if [ ! -s "$KS_FILE" ]; then
+            echo "::error::Decoded keystore file is empty. Re-paste POS_KEYSTORE_BASE64."
+            exit 1
+          fi
 
-          echo "Checking keystore aliases..."
-          keytool -list -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASS" || true
+          CANDIDATE_STORE_PASS=$(printf '%s' "${STORE_PASS_PRIMARY:-${STORE_PASS_FALLBACK:-android}}" | tr -d '\r\n')
+          CANDIDATE_KEY_PASS=$(printf '%s' "${KEY_PASS_PRIMARY:-${KEY_PASS_FALLBACK:-$CANDIDATE_STORE_PASS}}" | tr -d '\r\n')
 
-          if ! keytool -list -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASS" -alias upload >/dev/null 2>&1; then
-            if keytool -list -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASS" -alias poskey >/dev/null 2>&1; then
-              keytool -changealias \
-                -keystore "$KEYSTORE_FILE" \
-                -storepass "$STORE_PASS" \
-                -alias poskey \
-                -destalias upload \
-                -keypass "$KEY_PASS"
+          RESOLVED_STORE_PASS=""
+          RESOLVED_KEY_PASS=""
+          if KEYTOOL_OUT=$(keytool -list -keystore "$KS_FILE" -storepass "$CANDIDATE_STORE_PASS" 2>&1); then
+            RESOLVED_STORE_PASS="$CANDIDATE_STORE_PASS"
+            RESOLVED_KEY_PASS="$CANDIDATE_KEY_PASS"
+          elif KEYTOOL_OUT=$(keytool -list -keystore "$KS_FILE" -storepass "android" 2>&1); then
+            echo "::warning::POS_STORE_PASSWORD secret did not match keystore; unlocked successfully using default password 'android'."
+            RESOLVED_STORE_PASS="android"
+            RESOLVED_KEY_PASS="android"
+          else
+            echo "::error::Cannot open decoded keystore! Either POS_KEYSTORE_BASE64 is truncated/corrupted, or POS_STORE_PASSWORD does not match this keystore."
+            echo "Decoded file size: $(wc -c < "$KS_FILE") bytes"
+            echo "$KEYTOOL_OUT"
+            exit 1
+          fi
+
+          CURRENT_ALIAS=$(echo "$KEYTOOL_OUT" | grep "PrivateKeyEntry" | head -n 1 | cut -d',' -f1 | xargs || true)
+          if [ -z "$CURRENT_ALIAS" ]; then
+            echo "::error::No PrivateKeyEntry found inside keystore."
+            echo "$KEYTOOL_OUT"
+            exit 1
+          fi
+          echo "Keystore unlocked. Detected key alias: '$CURRENT_ALIAS'"
+
+          ACTIVE_ALIAS="$CURRENT_ALIAS"
+          if [ "$CURRENT_ALIAS" != "upload" ]; then
+            if keytool -changealias \
+              -keystore "$KS_FILE" \
+              -storepass "$RESOLVED_STORE_PASS" \
+              -alias "$CURRENT_ALIAS" \
+              -destalias upload \
+              -keypass "$RESOLVED_KEY_PASS" 2>/dev/null; then
+              ACTIVE_ALIAS="upload"
+              echo "Renamed alias '$CURRENT_ALIAS' -> 'upload'."
             else
-              echo "ERROR: Neither 'upload' nor 'poskey' alias found (or store password is incorrect)."
-              exit 1
+              echo "::warning::Could not rename '$CURRENT_ALIAS' to 'upload' (likely different key password). Using '$CURRENT_ALIAS' directly."
             fi
           fi
 
+          keytool -list -keystore "$KS_FILE" -storepass "$RESOLVED_STORE_PASS" -alias "$ACTIVE_ALIAS" > /dev/null
+          echo "Keystore verified with alias '$ACTIVE_ALIAS'."
+
+          echo "::add-mask::$RESOLVED_STORE_PASS"
+          echo "::add-mask::$RESOLVED_KEY_PASS"
+          {
+            echo "KEYSTORE_PATH=$KS_FILE"
+            echo "STORE_PASSWORD=$RESOLVED_STORE_PASS"
+            echo "KEY_PASSWORD=$RESOLVED_KEY_PASS"
+            echo "SIGNING_ALIAS=$ACTIVE_ALIAS"
+          } >> "$GITHUB_ENV"
+
       - name: Build Signed Release APK
-        env:
-          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
-          STORE_PASSWORD: ${{ secrets.POS_STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.POS_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
           chmod +x ./gradlew
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew :app:assembleRelease --no-daemon --no-configuration-cache \
+            -Pandroid.injected.signing.store.file="$KEYSTORE_PATH" \
+            -Pandroid.injected.signing.store.password="$STORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$SIGNING_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+
           APK_FILE=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
           if [ -z "$APK_FILE" ]; then
-            echo "ERROR: No release APK generated."
+            echo "::error::No release APK generated under app/build/outputs/apk/release."
             exit 1
           fi
+
           cp "$APK_FILE" ENE-POS-Eat-And-Earn.apk
+          ls -lh ENE-POS-Eat-And-Earn.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
@@ -96,22 +150,18 @@ jobs:
           retention-days: 30
 
       - name: Resolve Release Tag
-        id: meta
+        id: release_tag
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            TAG="${GITHUB_REF#refs/tags/}"
-            TITLE="ENE POS - Eat & Earn ($TAG)"
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
           else
-            TAG="pos-v1.0-${GITHUB_RUN_NUMBER}"
-            TITLE="ENE POS - Eat & Earn (Build #${GITHUB_RUN_NUMBER})"
+            echo "tag=pos-v1.0-build-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
           fi
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "title=$TITLE" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.meta.outputs.tag }}
-          name: ${{ steps.meta.outputs.title }}
+          tag_name: ${{ steps.release_tag.outputs.tag }}
+          name: ENE POS - Eat & Earn (${{ steps.release_tag.outputs.tag }})
           body: Signed release APK for ENE POS - Eat & Earn (Main Samundri Road, Hari Singh Pul, Faisalabad).
           files: ENE-POS-Eat-And-Earn.apk
